@@ -99,9 +99,22 @@ export default function AddToCartModal() {
     const selectedAddons = addons.filter((a) => addonIds.includes(a.id));
     const addonKey = selectedAddons.map((a) => a.id).sort().join('+') || 'none';
     const noteKey = notes.trim() ? notes.trim().slice(0, 40) : '';
+    const menuItemId = selected.menuItemId || draft.menuItemId || null;
+    const posName =
+      selected.posName ||
+      draft.posName ||
+      (selected.label ? `${draft.name} ${selected.label}` : draft.name);
+    const nameHi = selected.nameHi || draft.nameHi || null;
     addItem({
-      id: cartLineId(draft.categoryId, draft.name, `${selected.label || 'default'}|${addonKey}|${noteKey}`),
+      id: cartLineId(
+        draft.categoryId,
+        draft.name,
+        `${menuItemId || selected.label || 'default'}|${addonKey}|${noteKey}`,
+      ),
       name: draft.name,
+      nameHi,
+      posName,
+      menuItemId,
       optionLabel: selected.label,
       unitPrice,
       basePrice: Number(selected.price),
@@ -121,6 +134,7 @@ export default function AddToCartModal() {
           <div>
             <p className="eyebrow">Add to cart</p>
             <h2>{keepUnits(draft.name)}</h2>
+            {draft.nameHi ? <p className="kg-mod__hi">{draft.nameHi}</p> : null}
             {draft.section && <p className="kg-mod__section">{draft.section}</p>}
           </div>
           <button type="button" className="kg-mod__close" aria-label="Close" onClick={closeCustomize}>

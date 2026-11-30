@@ -303,8 +303,61 @@
 .kg-check__totals > div {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  gap: 12px;
   font-size: var(--fs-sm);
   color: var(--text-2);
+}
+
+.kg-check__row--free {
+  padding: 8px 10px;
+  margin: 2px -10px;
+  border-radius: var(--radius-s);
+  background: rgba(46, 204, 113, 0.1);
+  border: 1px solid rgba(46, 204, 113, 0.28);
+}
+
+.kg-free-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(46, 204, 113, 0.28), rgba(248, 190, 59, 0.22));
+  border: 1px solid rgba(46, 204, 113, 0.55);
+  color: #7dffa8;
+  font-weight: 700;
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.kg-free-badge svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: #f8be3b;
+}
+
+.kg-free-badge.is-unlock {
+  animation: kg-free-pop 0.85s var(--ease-out);
+}
+
+@keyframes kg-free-pop {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.4;
+    box-shadow: 0 0 0 0 rgba(46, 204, 113, 0.55);
+  }
+  45% {
+    transform: scale(1.12);
+    opacity: 1;
+    box-shadow: 0 0 0 14px rgba(46, 204, 113, 0);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(46, 204, 113, 0);
+  }
 }
 
 .kg-check__grand {
@@ -448,6 +501,29 @@
   background: rgba(248, 190, 59, 0.08);
 }
 
+.kg-check__closed {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-s);
+  background: rgba(248, 190, 59, 0.1);
+  border: 1px solid rgba(248, 190, 59, 0.28);
+  color: var(--text-2);
+}
+
+.kg-check__closed strong {
+  display: block;
+  color: var(--yellow);
+  font-size: var(--fs-sm);
+  margin-bottom: 4px;
+}
+
+.kg-check__closed p {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
 .kg-check__error {
   margin: 0;
   padding: 12px 14px;
@@ -505,6 +581,31 @@
   font-size: var(--fs-xs);
   color: var(--text-2);
   line-height: 1.4;
+}
+
+.kg-check__fee-hint--free {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: rgba(46, 204, 113, 0.08);
+  border: 1px solid rgba(46, 204, 113, 0.22);
+  color: #7dffa8;
+  font-weight: 600;
+}
+
+.kg-check__fee-hint--free.is-unlock {
+  animation: kg-free-hint-in 0.7s var(--ease-out);
+}
+
+@keyframes kg-free-hint-in {
+  from {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
 }
 
 .kg-check__out-area {

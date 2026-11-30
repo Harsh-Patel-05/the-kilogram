@@ -37,6 +37,26 @@ export function isWithinOnlineOrderSchedule(now = new Date(), deliveryDays = [1,
   return hours.slots.some((s) => m >= s.open && m < s.close);
 }
 
+/** Next slot open label, e.g. "6 PM" or "11 AM tomorrow". */
+export function nextOpenLabel(now = new Date(), deliveryDays = [1, 2, 3, 4, 5]) {
+  const day = weekdayNowIST(now);
+  const m = minutesNowIST(now);
+  const days = deliveryDays || [1, 2, 3, 4, 5];
+
+  if (isDeliveryDay(day, days)) {
+    const nextToday = hours.slots.find((s) => m < s.open);
+    if (nextToday) return nextToday.openLabel;
+  }
+
+  for (let i = 1; i <= 7; i += 1) {
+    const d = (day + i) % 7;
+    if (!isDeliveryDay(d, days)) continue;
+    const label = hours.slots[0]?.openLabel || '11 AM';
+    return i === 1 ? `${label} tomorrow` : label;
+  }
+  return hours.slots[0]?.openLabel || '6 PM';
+}
+
 export function scheduleDetail(now = new Date(), deliveryDays = [1, 2, 3, 4, 5]) {
   const day = weekdayNowIST(now);
   if (!isDeliveryDay(day, deliveryDays)) {
@@ -50,47 +70,58 @@ export function scheduleDetail(now = new Date(), deliveryDays = [1, 2, 3, 4, 5])
   return `opens next weekday at ${hours.slots[0].openLabel}`;
 }
 
-const PAUSE_DEFAULT =
-  `We're temporarily not accepting website orders due to high kitchen load. ` +
-  `You're a most valued customer — call us on ${DELIVERY_PHONE_DISPLAY} and we'll find a solution for you.`;
-
 /**
  * @param {{ mode?: string, manualEnabled?: boolean, pauseMessage?: string, deliveryDays?: number[] } | null | undefined} settings
  */
 export function resolveOnlineOrderingEnabled(settings, now = new Date()) {
   const deliveryDays = Array.isArray(settings?.deliveryDays) ? settings.deliveryDays : [1, 2, 3, 4, 5];
   const scheduleOpen = isWithinOnlineOrderSchedule(now, deliveryDays);
-  const pauseMessage = String(settings?.pauseMessage || '').trim() || PAUSE_DEFAULT;
+  const nextOpen = nextOpenLabel(now, deliveryDays);
+  const timingDetail = `Currently out of operating timings. We will be live at ${nextOpen}.`;
+  const callHintClosed = `Need help? Call ${DELIVERY_PHONE_DISPLAY}`;
 
-  if (settings?.mode === 'manual') {
-    const enabled = Boolean(settings.manualEnabled);
+  const manual = settings?.mode === 'manual';
+  const manualOn = Boolean(settings?.manualEnabled);
+
+  // Always closed outside kitchen hours — timing message, never kitchen-load copy
+  if (!scheduleOpen) {
     return {
-      enabled,
-      mode: 'manual',
-      scheduleOpen,
+      enabled: false,
+      mode: manual ? 'manual' : 'auto',
+      scheduleOpen: false,
       deliveryDays,
-      label: enabled ? 'Online ordering open' : 'Online ordering paused',
-      detail: enabled
-        ? 'Restaurant is accepting website orders'
-        : pauseMessage,
-      callHint: enabled
-        ? null
-        : `Still need help? Call ${DELIVERY_PHONE_DISPLAY} — you're a valued customer.`,
+      nextOpenLabel: nextOpen,
+      label: 'Outside operating hours',
+      detail: timingDetail,
+      callHint: callHintClosed,
+      closedReason: 'hours',
+    };
+  }
+
+  if (manual && !manualOn) {
+    return {
+      enabled: false,
+      mode: 'manual',
+      scheduleOpen: true,
+      deliveryDays,
+      nextOpenLabel: nextOpen,
+      label: 'Outside operating hours',
+      detail: timingDetail,
+      callHint: callHintClosed,
+      closedReason: 'paused',
     };
   }
 
   return {
-    enabled: scheduleOpen,
-    mode: 'auto',
-    scheduleOpen,
+    enabled: true,
+    mode: manual ? 'manual' : 'auto',
+    scheduleOpen: true,
     deliveryDays,
-    label: scheduleOpen ? 'Online ordering open' : 'Online ordering closed',
-    detail: scheduleOpen
-      ? `Accepting orders ${scheduleDetail(now, deliveryDays)} · Mon–Fri`
-      : `Website delivery: Mon–Fri, 11 AM–2:50 PM & 6–11 PM (${scheduleDetail(now, deliveryDays)}). ${pauseMessage}`,
-    callHint: scheduleOpen
-      ? null
-      : `Call ${DELIVERY_PHONE_DISPLAY} — we can still help arrange something for you.`,
+    nextOpenLabel: nextOpen,
+    label: 'Online ordering open',
+    detail: `Accepting orders ${scheduleDetail(now, deliveryDays)}`,
+    callHint: null,
+    closedReason: null,
   };
 }
 

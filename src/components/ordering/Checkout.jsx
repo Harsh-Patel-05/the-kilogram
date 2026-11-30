@@ -7,6 +7,7 @@ import {
   MapPin,
   Package,
   Pencil,
+  Sparkles,
   Store,
   Wallet,
   X,
@@ -25,6 +26,7 @@ import {
 import { lockBody, unlockBody } from '../../lib/bodyLock.js';
 import useFocusTrap from '../../hooks/useFocusTrap.js';
 import useOnlineOrdering from '../../hooks/useOnlineOrdering.js';
+import { loadSavedAddress, saveAddress } from '../../lib/savedAddress.js';
 import LocationPicker from './LocationPicker.jsx';
 import './Checkout.css';
 
@@ -45,17 +47,7 @@ function isValidMobile(value) {
   return d.length === 10 && /^[6-9]/.test(d);
 }
 
-const ADDR_KEY = 'kg-last-address';
 const STEPS = ['type', 'details', 'review'];
-
-function loadSavedAddress() {
-  try {
-    const raw = localStorage.getItem(ADDR_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
 
 function friendlyError(err) {
   const code = err?.code || '';
@@ -89,6 +81,8 @@ export default function Checkout({ open, onClose, onBackToCart, menuReady = true
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [successId, setSuccessId] = useState(null);
+  const wasFree = useRef(false);
+  const [freeJustUnlocked, setFreeJustUnlocked] = useState(false);
 
   const discount = 0;
   const radiusKm = restaurantLocation.deliveryRadiusKm;
@@ -121,6 +115,18 @@ export default function Checkout({ open, onClose, onBackToCart, menuReady = true
 
   const deliveryCharge = feePreview.fee;
   const total = Math.max(0, subtotal - discount + deliveryCharge);
+  const freeDelivery = orderType === 'delivery' && feePreview.free;
+
+  useEffect(() => {
+    if (freeDelivery && !wasFree.current) {
+      setFreeJustUnlocked(true);
+      const t = window.setTimeout(() => setFreeJustUnlocked(false), 1200);
+      wasFree.current = true;
+      return () => window.clearTimeout(t);
+    }
+    if (!freeDelivery) wasFree.current = false;
+    return undefined;
+  }, [freeDelivery]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -249,9 +255,11 @@ export default function Checkout({ open, onClose, onBackToCart, menuReady = true
         return;
       }
       if (orderType === 'delivery') {
-        // Persist normalized mobile for place/order + saved address
+        // Persist normalized mobile for place/order + cart fee preview
         const mobile = normalizeIndianMobile(address.mobile);
-        setAddress((a) => (a ? { ...a, mobile } : a));
+        const next = { ...address, mobile };
+        setAddress(next);
+        saveAddress(next);
         setEditingAddress(false);
       } else {
         setPickupMobile(normalizeIndianMobile(pickupMobile));
@@ -292,11 +300,7 @@ export default function Checkout({ open, onClose, onBackToCart, menuReady = true
           restaurantLocation.deliveryRadiusKm,
         );
         if (!recheck.eligible) throw new Error(recheck.message);
-        try {
-          localStorage.setItem(ADDR_KEY, JSON.stringify(deliveryAddress));
-        } catch {
-          /* ignore */
-        }
+        saveAddress(deliveryAddress);
       }
 
       const result = await placeOnlineOrder({
@@ -372,6 +376,13 @@ export default function Checkout({ open, onClose, onBackToCart, menuReady = true
         </ol>
 
         <div className="kg-check__body">
+          {!kitchenOpen ? (
+            <div className="kg-check__closed" role="status">
+              <strong>{onlineOrdering.label}</strong>
+              <p>{onlineOrdering.detail}</p>
+            </div>
+          ) : null}
+
           {step === 0 && (
             <section className="kg-check__section">
               <div className="kg-check__type-grid">
@@ -507,19 +518,30 @@ export default function Checkout({ open, onClose, onBackToCart, menuReady = true
                     <dt>Subtotal</dt>
                     <dd>{formatPrice(subtotal)}</dd>
                   </div>
-                  <div>
+                  <div className={freeDelivery ? 'kg-check__row--free' : undefined}>
                     <dt>{orderType === 'delivery' ? 'Delivery' : 'Pickup'}</dt>
                     <dd>
-                      {orderType === 'pickup'
-                        ? 'Free'
-                        : feePreview.free
-                          ? 'Free unlocked'
-                          : deliveryCharge === 0
-                            ? 'Set pin for fee'
-                            : formatPrice(deliveryCharge)}
+                      {orderType === 'pickup' ? (
+                        'Free'
+                      ) : freeDelivery ? (
+                        <span
+                          className={`kg-free-badge${freeJustUnlocked ? ' is-unlock' : ''}`}
+                        >
+                          <Sparkles aria-hidden="true" />
+                          Free delivery
+                        </span>
+                      ) : deliveryCharge === 0 ? (
+                        'Set pin for fee'
+                      ) : (
+                        formatPrice(deliveryCharge)
+                      )}
                     </dd>
                   </div>
-                  {orderType === 'delivery' && feePreview.reason ? (
+                  {freeDelivery ? (
+                    <p className={`kg-check__fee-hint kg-check__fee-hint--free${freeJustUnlocked ? ' is-unlock' : ''}`}>
+                      Free delivery unlocked · ₹{freeMin}+ within {freeMaxKm} km
+                    </p>
+                  ) : orderType === 'delivery' && feePreview.reason ? (
                     <p className="kg-check__fee-hint">{feePreview.reason}</p>
                   ) : null}
                   <div className="kg-check__grand">
@@ -580,24 +602,31 @@ export default function Checkout({ open, onClose, onBackToCart, menuReady = true
 
         <footer className="kg-check__foot">
           {step < 2 ? (
-            <button type="button" className="btn btn--red" onClick={goNext}>
+            <button type="button" className="btn btn--red" onClick={goNext} disabled={!kitchenOpen && step === 1}>
               Continue
             </button>
           ) : (
             <button
               type="button"
               className="btn btn--red"
-              disabled={busy || !detailsReady}
+              disabled={busy || !detailsReady || !kitchenOpen}
               onClick={placeOrder}
             >
-              {busy ? 'Placing order…' : `Place order · ${formatPrice(total)}`}
+              {busy
+                ? 'Placing order…'
+                : !kitchenOpen
+                  ? 'Ordering closed'
+                  : `Place order · ${formatPrice(total)}`}
             </button>
           )}
-          {step === 2 && (
+          {step === 2 && kitchenOpen ? (
             <p className="kg-check__foot-note">
               You’ll get a live tracking link as soon as the order is placed.
             </p>
-          )}
+          ) : null}
+          {step === 2 && !kitchenOpen ? (
+            <p className="kg-check__foot-note">{onlineOrdering.detail}</p>
+          ) : null}
         </footer>
       </div>
     </div>

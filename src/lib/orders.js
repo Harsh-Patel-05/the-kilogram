@@ -121,17 +121,29 @@ export async function placeOnlineOrder({
       fullName: String(customer.fullName || '').trim(),
       mobile: String(customer.mobile || '').trim(),
     },
-    items: items.map((it) => ({
-      id: it.id,
-      name: it.name,
-      optionLabel: it.optionLabel || null,
-      unitPrice: Number(it.unitPrice),
-      basePrice: it.basePrice != null ? Number(it.basePrice) : Number(it.unitPrice),
-      addons: Array.isArray(it.addons) ? it.addons : [],
-      notes: it.notes || null,
-      qty: Number(it.qty),
-      lineTotal: Number(it.unitPrice) * Number(it.qty),
-    })),
+    items: items.map((it) => {
+      const posName =
+        String(it.posName || '').trim() ||
+        [it.name, it.optionLabel].filter(Boolean).join(' ').trim() ||
+        String(it.name || 'Item');
+      return {
+        // Cart line key (for customer UI) — kitchen uses menuItemId / posName
+        id: it.id,
+        menuItemId: it.menuItemId || null,
+        name: posName,
+        displayName: it.name || posName,
+        nameHi: it.nameHi || null,
+        posName,
+        optionLabel: it.optionLabel || null,
+        unitPrice: Number(it.unitPrice),
+        basePrice: it.basePrice != null ? Number(it.basePrice) : Number(it.unitPrice),
+        addons: Array.isArray(it.addons) ? it.addons : [],
+        notes: it.notes || null,
+        qty: Number(it.qty),
+        lineTotal: Number(it.unitPrice) * Number(it.qty),
+        categoryId: it.categoryId || null,
+      };
+    }),
     pricing: {
       subtotal,
       discount,

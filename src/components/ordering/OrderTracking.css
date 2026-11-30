@@ -756,6 +756,14 @@
   border-bottom: 0;
 }
 
+.kg-track__hi {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  color: var(--yellow);
+  font-weight: 600;
+}
+
 .kg-track__qty {
   width: 28px;
   height: 28px;
