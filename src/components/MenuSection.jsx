@@ -2,37 +2,119 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Phone, Search, X } from 'lucide-react';
 import MenuCategory from './MenuCategory.jsx';
 import { useMenu } from '../context/MenuContext.jsx';
+import { publicMenuSections } from '../lib/menuBuild.js';
 import { filterMenu } from '../lib/menuSearch.js';
 import { MENU_JUMP_EVENT } from '../lib/menuNav.js';
 import { site } from '../data/site.js';
 import './MenuSection.css';
 
-const ALL = 'all';
-
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+function sectionItemCount(group) {
+  return (group?.categories || []).reduce((n, c) => n + (c.items?.length || 0), 0);
+}
+
+function slugPanel(title) {
+  return String(title || 'more')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+/** Group a long flat list into accordion panels by dish.section or dish family name. */
+function splitLongCategory(category) {
+  const items = category?.items || [];
+  if (items.length <= 10) return [category];
+
+  const bySection = new Map();
+  const hasSections = items.some((i) => i.section);
+  if (hasSections) {
+    for (const item of items) {
+      const key = String(item.section || 'More').trim() || 'More';
+      if (!bySection.has(key)) bySection.set(key, []);
+      bySection.get(key).push(item);
+    }
+  } else {
+    // Family by first word: Manchurian…, Chili…, Hakka…, etc.
+    for (const item of items) {
+      const first = String(item.name || '')
+        .replace(/—.*$/, '')
+        .trim()
+        .split(/\s+/)[0];
+      const key = first || 'More';
+      if (!bySection.has(key)) bySection.set(key, []);
+      bySection.get(key).push(item);
+    }
+  }
+
+  if (bySection.size < 2) return [category];
+
+  return [...bySection.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([title, list]) => ({
+      ...category,
+      id: `${category.id}__${slugPanel(title)}`,
+      title: hasSections ? title : `${title} dishes`,
+      items: list,
+    }));
+}
+
+/** Categories → accordion panels for one kitchen section. */
+function panelsForGroup(group) {
+  const cats = group?.categories || [];
+  if (!cats.length) return [];
+  if (cats.length > 1) return cats.flatMap((c) => (c.items?.length > 14 ? splitLongCategory(c) : [c]));
+  return splitLongCategory(cats[0]);
+}
+
 export default function MenuSection() {
-  const { menuGroups, loading, error, itemCount } = useMenu();
+  const { menuGroups, loading, error } = useMenu();
+  const sections = useMemo(() => publicMenuSections(menuGroups), [menuGroups]);
+  const totalCount = useMemo(() => sections.reduce((n, g) => n + sectionItemCount(g), 0), [sections]);
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState(ALL);
+  const [active, setActive] = useState(null);
+  const [openCat, setOpenCat] = useState(null);
   const listRef = useRef(null);
   const chipsRef = useRef(null);
   const inputRef = useRef(null);
   const pendingJump = useRef(false);
 
+  useEffect(() => {
+    if (!sections.length) return;
+    setActive((prev) => {
+      const next = prev && sections.some((g) => g.id === prev) ? prev : sections[0].id;
+      return next;
+    });
+  }, [sections]);
+
+  // When the kitchen section changes, open only its first accordion panel
+  useEffect(() => {
+    if (!active) return;
+    const group = sections.find((g) => g.id === active);
+    const panels = panelsForGroup(group || { categories: [] });
+    setOpenCat(panels[0]?.id || null);
+  }, [active, sections]);
+
   const suggestions = useMemo(() => {
-    const names = menuGroups
+    const names = sections
       .flatMap((g) => g.categories.flatMap((c) => c.items.map((i) => i.name)))
       .filter(Boolean);
     const uniq = [...new Set(names.map((n) => n.split(/\s+/)[0]))].slice(0, 4);
-    return uniq.length ? uniq : ['Bhaji', 'Pulao', 'Paneer', 'Dal'];
-  }, [menuGroups]);
+    return uniq.length ? uniq : ['Bhaji', 'Pulao', 'Chinese', 'Punjabi'];
+  }, [sections]);
 
-  const { groups: matched, count } = useMemo(() => filterMenu(menuGroups, query), [menuGroups, query]);
+  const { groups: matched, count } = useMemo(() => filterMenu(sections, query), [sections, query]);
   const searching = count !== null;
   const availableIds = useMemo(() => new Set(matched.map((g) => g.id)), [matched]);
-  const effectiveActive = active !== ALL && availableIds.has(active) ? active : ALL;
-  const visible = effectiveActive === ALL ? matched : matched.filter((g) => g.id === effectiveActive);
+  const effectiveActive = searching
+    ? null
+    : active && availableIds.has(active)
+      ? active
+      : matched[0]?.id || null;
+  const visible = searching ? matched : matched.filter((g) => g.id === effectiveActive);
+  const activeCount = effectiveActive
+    ? sectionItemCount(sections.find((g) => g.id === effectiveActive))
+    : 0;
 
   const scrollToList = (force = false) => {
     const list = listRef.current;
@@ -59,9 +141,14 @@ export default function MenuSection() {
   };
 
   const selectChip = (id) => {
+    setQuery('');
     setActive(id);
     centerChip(id);
-    scrollToList();
+    requestAnimationFrame(() => scrollToList(true));
+  };
+
+  const toggleCat = (id) => {
+    setOpenCat((prev) => (prev === id ? null : id));
   };
 
   useEffect(() => {
@@ -77,19 +164,18 @@ export default function MenuSection() {
   useEffect(() => {
     if (!pendingJump.current) return;
     pendingJump.current = false;
-    centerChip(active);
+    if (active) centerChip(active);
     requestAnimationFrame(() => scrollToList(true));
   }, [active, query]);
 
   const onSearchChange = (e) => {
     setQuery(e.target.value);
-    if (active !== ALL) setActive(ALL);
   };
 
   const onSearchSubmit = (e) => {
     e.preventDefault();
     inputRef.current?.blur();
-    scrollToList();
+    scrollToList(true);
   };
 
   const clearSearch = () => {
@@ -104,10 +190,12 @@ export default function MenuSection() {
       : searching
         ? count === 0
           ? `No dishes match “${query.trim()}”`
-          : `${count} ${count === 1 ? 'dish matches' : 'dishes match'} “${query.trim()}”`
-        : itemCount
-          ? `${itemCount} dishes · updated live from the kitchen`
-          : '';
+          : `${count} ${count === 1 ? 'match' : 'matches'} for “${query.trim()}”`
+        : effectiveActive
+          ? `Tap a subsection to open it · ${activeCount} dishes in this section`
+          : totalCount
+            ? `${totalCount} dishes · updated live from the kitchen`
+            : '';
 
   return (
     <section id="menu" className="section menu" aria-labelledby="menu-title">
@@ -117,7 +205,7 @@ export default function MenuSection() {
           <h2 id="menu-title" className="section-title">
             Our Menu
           </h2>
-          <p className="section-sub">Pick your favourites. Choose your portion. Order online.</p>
+          <p className="section-sub">Pick a section, open a subsection, choose your portion.</p>
         </div>
 
         <form className="menu__search" role="search" onSubmit={onSearchSubmit}>
@@ -136,7 +224,7 @@ export default function MenuSection() {
             placeholder="Search dishes..."
             value={query}
             onChange={onSearchChange}
-            disabled={loading || !!error || !itemCount}
+            disabled={loading || !!error || !totalCount}
           />
           {query && (
             <button type="button" className="menu__search-clear" onClick={clearSearch} aria-label="Clear search">
@@ -145,18 +233,19 @@ export default function MenuSection() {
           )}
         </form>
 
-        {!loading && !error && itemCount > 0 && (
+        {!loading && !error && totalCount > 0 && !searching && (
           <div className="menu__chipbar" ref={chipsRef}>
-            <div className="menu__chips" role="group" aria-label="Menu categories">
-              {[{ id: ALL, label: 'All' }, ...menuGroups]
-                .filter((g) => g.id === ALL || availableIds.has(g.id))
+            <div className="menu__chips" role="tablist" aria-label="Menu sections">
+              {sections
+                .filter((g) => availableIds.has(g.id))
                 .map((g) => (
                   <button
                     key={g.id}
                     type="button"
+                    role="tab"
                     data-chip={g.id}
                     className={`chip${effectiveActive === g.id ? ' is-active' : ''}`}
-                    aria-pressed={effectiveActive === g.id}
+                    aria-selected={effectiveActive === g.id}
                     onClick={() => selectChip(g.id)}
                   >
                     {g.label}
@@ -170,7 +259,7 @@ export default function MenuSection() {
           {statusText}
         </p>
 
-        <div ref={listRef} className="menu__list" key={effectiveActive}>
+        <div ref={listRef} className="menu__list" key={searching ? 'search' : effectiveActive || 'empty'}>
           {loading && (
             <div className="menu__empty" role="status">
               <p className="menu__empty-title">Loading menu…</p>
@@ -191,7 +280,7 @@ export default function MenuSection() {
             </div>
           )}
 
-          {!loading && !error && !itemCount && (
+          {!loading && !error && !totalCount && (
             <div className="menu__empty">
               <p className="menu__empty-title">No dishes published yet.</p>
               <p>Add items in the restaurant Menu page — they’ll show here automatically.</p>
@@ -201,26 +290,27 @@ export default function MenuSection() {
           {!loading &&
             !error &&
             visible.map((group) => {
-              const multi = group.categories.length > 1;
-              const single = !multi && group.categories[0].title === group.heading;
+              const panels = searching ? group.categories || [] : panelsForGroup(group);
+              const accordion = !searching && panels.length > 1;
               return (
-                <section
-                  key={group.id}
-                  className={`menu-group${multi ? ' is-multi' : ''}`}
-                  aria-labelledby={`mg-${group.id}`}
-                >
+                <section key={group.id} className="menu-group" aria-labelledby={`mg-${group.id}`}>
                   <h3 id={`mg-${group.id}`} className="menu-group__title">
                     {group.heading}
                   </h3>
-                  <div className={`menu-group__cats${multi ? ' is-multi' : ''}`}>
-                    {group.categories.map((category) => (
-                      <MenuCategory
-                        key={category.id}
-                        category={category}
-                        showTitle={!single}
-                        headingId={`mc-${category.id}`}
-                      />
-                    ))}
+                  <div className="menu-group__cats menu-group__cats--accordion">
+                    {panels.map((category) => {
+                      const isOpen = searching || openCat === category.id || panels.length === 1;
+                      return (
+                        <MenuCategory
+                          key={category.id}
+                          category={category}
+                          headingId={`mc-${category.id}`}
+                          accordion={accordion}
+                          open={isOpen}
+                          onToggle={() => toggleCat(category.id)}
+                        />
+                      );
+                    })}
                   </div>
                 </section>
               );
@@ -229,7 +319,7 @@ export default function MenuSection() {
           {!loading && !error && searching && count === 0 && (
             <div className="menu__empty">
               <p className="menu__empty-title">We couldn’t find that one.</p>
-              <p>Check the spelling, or try one of these:</p>
+              <p>Try another spelling, or pick a section above.</p>
               <div className="menu__empty-chips">
                 {suggestions.map((s) => (
                   <button key={s} type="button" className="chip" onClick={() => setQuery(s)}>
@@ -238,7 +328,7 @@ export default function MenuSection() {
                 ))}
               </div>
               <p>
-                Still not sure? <a href={site.phoneHref}>Call us on {site.phoneDisplay}</a> and ask.
+                Still not sure? <a href={site.phoneHref}>Call us on {site.phoneDisplay}</a>
               </p>
             </div>
           )}
