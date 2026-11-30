@@ -429,7 +429,8 @@ export default function OrderTracking() {
                       {it.qty}
                     </span>
                     <div className="kg-track__item-main">
-                      <strong>{it.name}</strong>
+                      <strong>{it.displayName || it.name}</strong>
+                      {it.nameHi ? <span className="kg-track__hi">{it.nameHi}</span> : null}
                       {it.optionLabel ? <span>{it.optionLabel}</span> : null}
                     </div>
                     <span className="kg-track__item-price">
