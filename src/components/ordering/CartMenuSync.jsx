@@ -24,12 +24,24 @@ export default function CartMenuSync() {
         changed = true;
         continue;
       }
-      if (pricing.unitPrice !== line.unitPrice || pricing.basePrice !== line.basePrice) {
+      const patched = {
+        ...line,
+        unitPrice: pricing.unitPrice,
+        basePrice: pricing.basePrice,
+        menuItemId: pricing.menuItemId || line.menuItemId || null,
+        posName: pricing.posName || line.posName || null,
+        nameHi: pricing.nameHi || line.nameHi || null,
+      };
+      if (
+        patched.unitPrice !== line.unitPrice ||
+        patched.basePrice !== line.basePrice ||
+        patched.menuItemId !== line.menuItemId ||
+        patched.posName !== line.posName ||
+        patched.nameHi !== line.nameHi
+      ) {
         changed = true;
-        next.push({ ...line, unitPrice: pricing.unitPrice, basePrice: pricing.basePrice });
-      } else {
-        next.push(line);
       }
+      next.push(patched);
     }
 
     // Only mark fingerprint applied after a successful sync pass.

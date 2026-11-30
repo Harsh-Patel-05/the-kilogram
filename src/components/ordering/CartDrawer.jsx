@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef } from 'react';
-import { Bike, Minus, Plus, ShoppingBag, Sparkles, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Bike, ChevronDown, Minus, Plus, ShoppingBag, Sparkles, Trash2, X } from 'lucide-react';
 import { useCart } from '../../context/CartContext.jsx';
 import { formatPrice } from '../../data/menu.js';
 import { restaurantLocation } from '../../data/restaurantLocation.js';
-import { freeDeliveryProgress } from '../../lib/deliveryFees.js';
+import { freeDeliveryProgress, resolveDeliveryCharge } from '../../lib/deliveryFees.js';
+import { checkDeliveryEligibility } from '../../lib/haversine.js';
+import { loadSavedAddress } from '../../lib/savedAddress.js';
 import { lockBody, unlockBody } from '../../lib/bodyLock.js';
 import useFocusTrap from '../../hooks/useFocusTrap.js';
 import useOnlineOrdering from '../../hooks/useOnlineOrdering.js';
@@ -15,6 +17,8 @@ export default function CartDrawer({ open, onClose, onCheckout, menuReady = true
   const onlineOrdering = useOnlineOrdering();
   const kitchenOpen = onlineOrdering.enabled;
   const wasUnlocked = useRef(false);
+  const [billOpen, setBillOpen] = useState(true);
+  const [savedAddress, setSavedAddress] = useState(() => loadSavedAddress());
   useFocusTrap(panelRef, open);
 
   const freeProg = useMemo(() => freeDeliveryProgress(subtotal), [subtotal]);
@@ -27,6 +31,7 @@ export default function CartDrawer({ open, onClose, onCheckout, menuReady = true
 
   useEffect(() => {
     if (!open) return undefined;
+    setSavedAddress(loadSavedAddress());
     const onKey = (e) => {
       if (e.key === 'Escape') onClose?.();
     };
@@ -38,12 +43,49 @@ export default function CartDrawer({ open, onClose, onCheckout, menuReady = true
     };
   }, [open, onClose]);
 
+  const distanceKm = useMemo(() => {
+    if (savedAddress?.latitude == null || savedAddress?.longitude == null) return null;
+    return checkDeliveryEligibility(
+      savedAddress.latitude,
+      savedAddress.longitude,
+      restaurantLocation,
+      restaurantLocation.deliveryRadiusKm,
+    ).distanceKm;
+  }, [savedAddress?.latitude, savedAddress?.longitude]);
+
+  const feePreview = useMemo(
+    () =>
+      resolveDeliveryCharge({
+        orderType: 'delivery',
+        subtotal,
+        distanceKm,
+      }),
+    [subtotal, distanceKm],
+  );
+
+  const deliveryKnown = distanceKm != null && Number.isFinite(distanceKm);
+  const outOfArea = deliveryKnown && distanceKm > (restaurantLocation.deliveryRadiusKm || 2);
+  const deliveryCharge = outOfArea ? 0 : feePreview.fee;
+  const grandTotal = Math.max(0, subtotal + (deliveryKnown && !outOfArea ? deliveryCharge : 0));
+
+  const freeDelivery = deliveryKnown && !outOfArea && feePreview.free;
+
   if (!open) return null;
 
   const canCheckout = menuReady && kitchenOpen;
   const freeMin = restaurantLocation.freeDeliveryMinSubtotal;
   const freeMaxKm = restaurantLocation.freeDeliveryMaxKm;
   const maxKm = restaurantLocation.deliveryRadiusKm;
+
+  const closedNote = !menuReady
+    ? 'Live menu unavailable — checkout is paused. Please refresh.'
+    : !kitchenOpen
+      ? onlineOrdering.detail
+      : deliveryKnown
+        ? outOfArea
+          ? 'Your saved pin is outside our delivery area — change it at checkout or choose pickup.'
+          : feePreview.reason || `Delivery to your saved pin · ${distanceKm.toFixed(2)} km`
+        : 'Delivery fee is calculated from your pin at checkout.';
 
   return (
     <div className="kg-cart" role="dialog" aria-modal="true" aria-label="Your cart">
@@ -82,9 +124,7 @@ export default function CartDrawer({ open, onClose, onCheckout, menuReady = true
               {freeProg.unlocked ? (
                 <>
                   <Sparkles aria-hidden="true" />
-                  <span>
-                    Free delivery unlocked for orders within {freeMaxKm} km!
-                  </span>
+                  <span>Free delivery unlocked for orders within {freeMaxKm} km!</span>
                 </>
               ) : (
                 <>
@@ -111,11 +151,10 @@ export default function CartDrawer({ open, onClose, onCheckout, menuReady = true
                 <li key={item.id} className="kg-cart__row">
                   <div className="kg-cart__info">
                     <p className="kg-cart__name">{item.name}</p>
+                    {item.nameHi ? <p className="kg-cart__hi">{item.nameHi}</p> : null}
                     {item.optionLabel && <p className="kg-cart__opt">{item.optionLabel}</p>}
                     {item.addons?.length > 0 && (
-                      <p className="kg-cart__opt">
-                        + {item.addons.map((a) => a.name).join(', ')}
-                      </p>
+                      <p className="kg-cart__opt">+ {item.addons.map((a) => a.name).join(', ')}</p>
                     )}
                     {item.notes && <p className="kg-cart__opt">Note: {item.notes}</p>}
                     <p className="kg-cart__price">{formatPrice(item.unitPrice * item.qty)}</p>
@@ -155,31 +194,68 @@ export default function CartDrawer({ open, onClose, onCheckout, menuReady = true
             </ul>
 
             <footer className="kg-cart__foot">
-              <div className="kg-cart__sub">
-                <span>Subtotal</span>
-                <strong>{formatPrice(subtotal)}</strong>
-              </div>
-              <p className="kg-cart__fee-note">
-                Fees: ≤500 m ₹20 · ≤1 km ₹40 · ≤{maxKm} km ₹50 · free on ₹{freeMin}+ within{' '}
-                {freeMaxKm} km
-              </p>
+              <button
+                type="button"
+                className={`kg-cart__bill-toggle${billOpen ? ' is-open' : ''}`}
+                aria-expanded={billOpen}
+                onClick={() => setBillOpen((v) => !v)}
+              >
+                <span className="kg-cart__bill-label">
+                  Grand total
+                  <ChevronDown aria-hidden="true" />
+                </span>
+                <strong>{formatPrice(grandTotal)}</strong>
+              </button>
+
+              {billOpen ? (
+                <div className="kg-cart__bill" role="region" aria-label="Bill details">
+                  <div className="kg-cart__bill-row">
+                    <span>Subtotal</span>
+                    <span>{formatPrice(subtotal)}</span>
+                  </div>
+                  <div className={`kg-cart__bill-row${freeDelivery ? ' kg-cart__bill-row--free' : ''}`}>
+                    <span>
+                      Delivery
+                      {deliveryKnown && !outOfArea ? (
+                        <em> · {distanceKm.toFixed(2)} km</em>
+                      ) : null}
+                    </span>
+                    <span>
+                      {!deliveryKnown ? (
+                        'Add pin at checkout'
+                      ) : outOfArea ? (
+                        'Outside 2 km'
+                      ) : freeDelivery ? (
+                        <span className={`kg-free-badge${justUnlocked ? ' is-unlock' : ''}`}>
+                          <Sparkles aria-hidden="true" />
+                          Free delivery
+                        </span>
+                      ) : (
+                        formatPrice(deliveryCharge)
+                      )}
+                    </span>
+                  </div>
+                  {freeDelivery ? (
+                    <p className={`kg-cart__bill-hint kg-cart__bill-hint--free${justUnlocked ? ' is-unlock' : ''}`}>
+                      Free delivery unlocked · ₹{freeMin}+ within {freeMaxKm} km
+                    </p>
+                  ) : null}
+                  <div className="kg-cart__bill-row kg-cart__bill-row--total">
+                    <span>Grand total</span>
+                    <strong>{formatPrice(grandTotal)}</strong>
+                  </div>
+                </div>
+              ) : null}
+
               <button
                 type="button"
                 className="btn btn--red kg-cart__checkout"
                 onClick={onCheckout}
                 disabled={!canCheckout}
               >
-                Checkout · {formatPrice(subtotal)}
+                Checkout · {formatPrice(grandTotal)}
               </button>
-              <p className="kg-cart__note">
-                {!menuReady
-                  ? 'Live menu unavailable — checkout is paused. Please refresh.'
-                  : !kitchenOpen
-                    ? `${onlineOrdering.label} — ${onlineOrdering.detail}`
-                    : onlineOrdering.callHint
-                      ? onlineOrdering.callHint
-                      : 'Exact delivery charge confirmed after you drop your pin'}
-              </p>
+              <p className="kg-cart__note">{closedNote}</p>
             </footer>
           </>
         )}

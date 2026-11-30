@@ -19,8 +19,18 @@ function Name({ item }) {
             </Fragment>
           ))
         : keepUnits(item.name)}
+      {item.nameHi ? <span className="mi__hi">{item.nameHi}</span> : null}
     </span>
   );
+}
+
+/** Make portion labels readable: 500 gm, 1 kg, 6 pcs, etc. */
+function portionLabel(label) {
+  const raw = String(label || '').trim();
+  if (!raw) return 'Regular';
+  if (/^regular$/i.test(raw)) return 'Regular';
+  if (/^\d+\s*pcs?$/i.test(raw)) return raw.replace(/\s+/g, '\u00A0');
+  return keepUnits(raw);
 }
 
 export default function MenuItem({ item, cols, categoryId }) {
@@ -29,31 +39,41 @@ export default function MenuItem({ item, cols, categoryId }) {
   const open = (preselectLabel = null) => {
     openCustomize({
       name: item.name,
+      nameHi: item.nameHi || null,
       categoryId: categoryId || null,
       section: item.section || null,
       options: item.options || null,
       basePrice: item.price,
+      menuItemId: item.menuItemId || null,
+      posName: item.posName || null,
       preselectLabel,
     });
   };
 
-  if (item.options) {
+  if (item.options?.length) {
     return (
-      <li className={`mi mi--cols mi--cols-${cols}`}>
+      <li className={`mi mi--sized mi--opts-${Math.min(item.options.length, 3)}`}>
         <Name item={item} />
-        {item.options.map((o) => (
-          <button
-            key={o.label}
-            type="button"
-            className="mi__price mi__add"
-            onClick={() => open(o.label)}
-            aria-label={`Customize ${item.name} ${o.label} for ${formatPrice(o.price)}`}
-          >
-            <span className="visually-hidden">{o.label}: </span>
-            {formatPrice(o.price)}
-            <Plus aria-hidden="true" />
-          </button>
-        ))}
+        <div className="mi__opts" role="group" aria-label={`${item.name} portions`}>
+          {item.options.map((o) => {
+            const label = portionLabel(o.label);
+            return (
+              <button
+                key={o.label}
+                type="button"
+                className="mi__size"
+                onClick={() => open(o.label)}
+                aria-label={`Add ${item.name} ${label} for ${formatPrice(o.price)}`}
+              >
+                <span className="mi__size-label">{label}</span>
+                <span className="mi__size-price">
+                  {formatPrice(o.price)}
+                  <Plus aria-hidden="true" />
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </li>
     );
   }
@@ -66,7 +86,7 @@ export default function MenuItem({ item, cols, categoryId }) {
         type="button"
         className="mi__price mi__add"
         onClick={() => open(null)}
-        aria-label={`Customize ${item.name} for ${formatPrice(item.price)}`}
+        aria-label={`Add ${item.name} for ${formatPrice(item.price)}`}
       >
         {formatPrice(item.price)}
         <Plus aria-hidden="true" />

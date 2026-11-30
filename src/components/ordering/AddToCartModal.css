@@ -73,6 +73,13 @@
   line-height: 1.25;
 }
 
+.kg-mod__hi {
+  margin: 4px 0 0;
+  color: #f0c14b;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
 .kg-mod__section {
   margin: 6px 0 0;
   color: var(--text-3);
